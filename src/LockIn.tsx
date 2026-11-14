@@ -1,12 +1,12 @@
 import { useState, type ReactNode } from "react";
 import { addDays, addMonths, daysBetween, fromISO } from "./dates";
-import { usePersisted } from "./store";
+import { useKV } from "./store";
 
 type Lock = { start: string; end: string };
 const UNITS = ["days", "weeks", "months"] as const;
 
 export function LockIn({ today, flip }: { today: string; flip: ReactNode }) {
-  const [lock, setLock] = usePersisted<Lock | null>("week.lockin", null);
+  const [lock, setLock, loaded] = useKV<Lock | null>("lockin", null);
   const [n, setN] = useState("5");
   const [unit, setUnit] = useState<(typeof UNITS)[number]>("months");
   const [confirming, setConfirming] = useState(false);
@@ -18,6 +18,7 @@ export function LockIn({ today, flip }: { today: string; flip: ReactNode }) {
     setLock({ start: today, end });
   };
 
+  if (!loaded) return null; // else the form flashes before the saved lock-in loads
   if (!lock) {
     return (
       <section className="mono-card mono-card--sm flip-in">

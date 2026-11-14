@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowsLeftRight, CalendarBlank, CaretLeft, CaretRight, Check, Plus, Repeat, Timer, X } from "@phosphor-icons/react";
 import { addDays, fromISO, toISO, weekDays, weekdayIndex } from "./dates";
 import { useTasks, type Task } from "./store";
+import { SyncRow } from "./SyncRow";
 import { LockIn } from "./LockIn";
 import { TimeTab } from "./TimeTab";
 
@@ -129,7 +130,7 @@ const TABS = [
 type Tab = (typeof TABS)[number]["id"];
 
 export function App() {
-  const { tasks, routine, add, toggle, remove, seed, addRoutine, removeRoutine } = useTasks();
+  const { tasks, routine, ready, add, toggle, remove, seed, addRoutine, removeRoutine } = useTasks();
   const todayISO = toISO(new Date());
   const [tab, setTab] = useState<Tab>("week");
   const [anchor, setAnchor] = useState(todayISO);
@@ -153,7 +154,7 @@ export function App() {
   const i = days.indexOf(todayISO);
   const shown = i > 0 ? [...days.slice(i), ...days.slice(0, i)] : days;
 
-  useEffect(() => seed(days), [anchor, tab, routine.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => seed(days), [anchor, tab, routine.length, ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="app mono-root">
@@ -206,6 +207,7 @@ export function App() {
                 </section>
               ))}
             </div>
+            <SyncRow />
           </>
         )}
       </main>

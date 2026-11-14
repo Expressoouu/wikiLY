@@ -1,4 +1,7 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef } from "react";
+import { useLiveQuery } from "dexie-react-hooks";
+import type { Table } from "dexie";
+import { db } from "./db";
 import { toISO, weekdayIndex } from "./dates";
 
 export type Task = { id: string; text: string; date: string; done: boolean; routineId?: string };
@@ -9,44 +12,66 @@ export type Routine = { id: string; text: string; weekday: number };
 export const rollOver = (tasks: Task[], today: string): Task[] =>
   tasks.map((t) => (!t.done && !t.routineId && t.date < today ? { ...t, date: today } : t));
 
-export function usePersisted<T>(key: string, init: T) {
-  const [v, setV] = useState<T>(() => {
-    try {
-      return JSON.parse(localStorage.getItem(key) ?? "") as T;
-    } catch {
-      return init;
-    }
-  });
-  useEffect(() => {
-    try {
-      localStorage.setItem(key, JSON.stringify(v));
-    } catch {
-      /* storage blocked: stay in memory */
-    }
-  }, [key, v]);
-  return [v, setV] as const;
+const EMPTY: never[] = [];
+
+/** Rows of a table as `[rows, set, loaded]`. `set` takes an updater and writes only the rows it changed or dropped. */
+export function useTable<T extends { id: string }>(table: Table<T, string>) {
+  const rows = useLiveQuery(() => table.toArray(), [table]);
+  // Latest rows, updated synchronously so two updates in one tick build on each other.
+  const cur = useRef<T[]>([]);
+  if (rows) cur.current = rows;
+  const set = useCallback(
+    (update: (prev: T[]) => T[]) => {
+      const prev = cur.current;
+      const next = update(prev);
+      const old = new Map(prev.map((r) => [r.id, r]));
+      const keep = new Set(next.map((r) => r.id));
+      const put = next.filter((r) => old.get(r.id) !== r);
+      const gone = prev.filter((r) => !keep.has(r.id)).map((r) => r.id);
+      cur.current = next;
+      if (put.length) table.bulkPut(put);
+      if (gone.length) table.bulkDelete(gone);
+    },
+    [table],
+  );
+  return [rows ?? (EMPTY as T[]), set, !!rows] as const;
 }
 
+/** One value in the `kv` table as `[value, set, loaded]`. */
+export function useKV<T>(key: string, init: T) {
+  const row = useLiveQuery(async () => (await db.kv.get(key)) ?? { key, value: init }, [key]);
+  const cur = useRef(init);
+  if (row) cur.current = row.value as T;
+  const set = useCallback(
+    (u: T | ((prev: T) => T)) => {
+      const next = typeof u === "function" ? (u as (prev: T) => T)(cur.current) : u;
+      cur.current = next;
+      db.kv.put({ key, value: next });
+    },
+    [key],
+  );
+  return [row ? (row.value as T) : init, set, !!row] as const;
+}
+
+// Fixed id per routine+date: two devices seeding the same day write the same row instead of duplicating it.
 const newTask = (date: string, r: Routine): Task => ({
-  id: crypto.randomUUID(), text: r.text, date, done: false, routineId: r.id,
+  id: `${r.id}:${date}`, text: r.text, date, done: false, routineId: r.id,
 });
 
 export function useTasks() {
-  const [tasks, setTasks] = usePersisted<Task[]>("week.tasks", []);
-  const [routine, setRoutine] = usePersisted<Routine[]>("week.routine", []);
+  const [tasks, setTasks, tasksReady] = useTable(db.tasks);
+  const [routine, setRoutine, routineReady] = useTable(db.routine);
   // Dates already filled from the routine, so a task you delete stays deleted.
-  const [seeded, setSeeded] = usePersisted<string[]>("week.seeded", []);
+  const [seededRows, , seededReady] = useTable(db.seeded);
+  const seeded = seededRows.map((r) => r.id);
+  const ready = tasksReady && routineReady && seededReady;
 
-  useEffect(() => setTasks((t) => rollOver(t, toISO(new Date()))), [setTasks]);
+  // Also runs when tasks arrive from another device; rollOver is a no-op once everything is current.
+  useEffect(() => setTasks((t) => rollOver(t, toISO(new Date()))), [tasks, setTasks]);
 
   // A phone left open overnight rolls over when you come back to it.
   useEffect(() => {
-    const onVisible = () =>
-      document.visibilityState === "visible" &&
-      setTasks((t) => {
-        const next = rollOver(t, toISO(new Date()));
-        return next.some((x, i) => x !== t[i]) ? next : t;
-      });
+    const onVisible = () => document.visibilityState === "visible" && setTasks((t) => rollOver(t, toISO(new Date())));
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [setTasks]);
@@ -56,6 +81,7 @@ export function useTasks() {
   return {
     tasks,
     routine,
+    ready,
     add: (date: string, text: string) =>
       setTasks((t) => [...t, { id: crypto.randomUUID(), text, date, done: false }]),
     toggle: (id: string) =>
@@ -64,9 +90,10 @@ export function useTasks() {
 
     /** Fill today-or-later dates from the routine, once each. */
     seed: (dates: string[]) => {
+      if (!ready) return; // seeding from half-loaded data would mark dates done with no routine
       const fresh = dates.filter((d) => d >= today && !seeded.includes(d));
       if (!fresh.length) return;
-      setSeeded((s) => [...s, ...fresh]);
+      db.seeded.bulkPut(fresh.map((id) => ({ id })));
       setTasks((t) => [
         ...t,
         ...fresh.flatMap((d) =>

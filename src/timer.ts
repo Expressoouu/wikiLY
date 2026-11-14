@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { usePersisted } from "./store";
+import { useKV, useTable } from "./store";
+import { db } from "./db";
 
 export type Entry = { id: string; label: string; start: number; end: number };
 
@@ -24,8 +25,8 @@ export const duration = (ms: number) => {
 };
 
 export function useTimer() {
-  const [entries, setEntries] = usePersisted<Entry[]>("week.time", []);
-  const [session, setSession] = usePersisted<Session | null>("week.session", null);
+  const [entries, setEntries] = useTable(db.entries);
+  const [session, setSession] = useKV<Session | null>("session", null);
   const [now, setNow] = useState(Date.now());
 
   const running = !!session?.startedAt;
