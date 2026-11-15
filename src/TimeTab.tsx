@@ -10,9 +10,9 @@ const hm = (t: number) => new Date(t).toLocaleTimeString("en", { hour: "2-digit"
 const swap = (fn: () => void) =>
   document.startViewTransition ? void document.startViewTransition(() => flushSync(fn)) : fn();
 
-// Wraps each colon so CSS can blink it (opacity keeps the width, so digits don't shift).
-const Digits = ({ text }: { text: string }) => (
-  <>{text.split(":").map((part, i) => (i ? [<span key={`c${i}`} className="colon">:</span>, part] : part))}</>
+// Colons get a CSS blink (opacity keeps the width). Each digit is keyed by its value, so it remounts and flips when it changes.
+const Digits = ({ text, plainSeconds }: { text: string; plainSeconds?: boolean }) => (
+  <>{[...text].map((c, i) => c === ":" ? <span key={i} className="colon">:</span> : <span key={`${i}${c}`} className={plainSeconds && i >= text.length - 2 ? undefined : "flip"}>{c}</span>)}</>
 );
 
 function useNow() {
@@ -52,7 +52,7 @@ export function TimeTab() {
         </div>
         {session ? (
           <>
-            <div className={`clock${running ? "" : " clock--paused"}`} style={{ "--n": elapsedText.length, viewTransitionName: "elapsed" } as CSSProperties}><Digits text={elapsedText} /></div>
+            <div className={`clock${running ? "" : " clock--paused"}`} style={{ "--n": elapsedText.length, viewTransitionName: "elapsed" } as CSSProperties}><Digits text={elapsedText} plainSeconds /></div>
             <input
               className="mono-input timer-input timer-what"
               aria-label="Timer title"
