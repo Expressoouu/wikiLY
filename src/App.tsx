@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowsLeftRight, CalendarBlank, CaretLeft, CaretRight, Check, Plus, Repeat, Timer, X } from "@phosphor-icons/react";
 import { addDays, fromISO, toISO, weekDays, weekdayIndex } from "./dates";
 import { useTasks, type Task } from "./store";
 import { SyncRow } from "./SyncRow";
 import { LockIn } from "./LockIn";
 import { TimeTab } from "./TimeTab";
+
+const AuroraBackground = lazy(() => import("./AuroraBackground"));
 
 const fmt = (iso: string, o: Intl.DateTimeFormatOptions) => fromISO(iso).toLocaleDateString("en", o);
 
@@ -158,6 +160,7 @@ export function App() {
 
   return (
     <div className="app mono-root">
+      <Suspense fallback={null}><AuroraBackground /></Suspense>
       <header className="mono-header">
         <div className="mono-header-inner">
           <div className="mono-wordmark">week<i>.</i></div>
